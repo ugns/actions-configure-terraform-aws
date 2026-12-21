@@ -16,5 +16,17 @@
     "enabled": true,
     "automerge": false,
     "minimumReleaseAge": "0 days"
-  }
+  },
+  "packageRules": [
+    {
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "ugns/actions-configure-terraform-aws"
+      ],
+      "enabled": false,
+      "description": "Internal lifecycle SHA is maintained explicitly in reviewed commits"
+    }
+  ]
 }

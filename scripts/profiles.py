@@ -14,7 +14,8 @@ AMBIENT = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
            "AWS_ROLE_ARN", "AWS_WEB_IDENTITY_TOKEN_FILE",
            "AWS_CONTAINER_CREDENTIALS_FULL_URI", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
            "AWS_CONTAINER_AUTHORIZATION_TOKEN", "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
-           "AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_STS")
+           "AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_STS", "AWS_CREDENTIAL_EXPIRATION",
+           "AWS_CA_BUNDLE", "AWS_DATA_PATH")
 
 def unique(pairs):
     result = {}
@@ -55,23 +56,21 @@ def prepare():
         raise ValueError("GitHub OIDC permission is required")
     os.umask(0o077)
     root = owned_root()
-    try:
-        config, credentials = root / "config", root / "credentials"
-        region = os.environ["REGION"]
-        config.write_text("".join(f"[profile {name}]\nrole_arn = {arn}\nsource_profile = terraform-broker\nregion = {region}\n\n" for name, arn in mapping.items() if name != "terraform-broker"))
-        credentials.touch()
-        (root / "roles.json").write_text(json.dumps(mapping))
-        emit("GITHUB_ENV", {**dict.fromkeys(AMBIENT, ""), "AWS_CONFIG_FILE": str(config),
-             "AWS_SHARED_CREDENTIALS_FILE": str(credentials), "AWS_REGION": region,
-             "AWS_DEFAULT_REGION": region, "AWS_SDK_LOAD_CONFIG": "1",
-             "AWS_EC2_METADATA_DISABLED": "true", "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS": "true",
-             "TERRAFORM_AWS_PROFILE_DIR": str(root)})
-        emit("GITHUB_OUTPUT", {"config": str(config), "credentials": str(credentials),
-             "account": ROLE.fullmatch(mapping["terraform-broker"])[2],
-             "workload": "terraform-workload" if "terraform-workload" in mapping else "",
-             "profiles": json.dumps({name.removeprefix("terraform-workload-"): name for name in mapping if name.startswith("terraform-workload-")})})
-    except BaseException:
-        raise
+    config, credentials = root / "config", root / "credentials"
+    region = os.environ["REGION"]
+    config.write_text("".join(f"[profile {name}]\nrole_arn = {arn}\nsource_profile = terraform-broker\nregion = {region}\n\n" for name, arn in mapping.items() if name != "terraform-broker"))
+    credentials.touch()
+    (root / "roles.json").write_text(json.dumps(mapping))
+    emit("GITHUB_ENV", {**dict.fromkeys(set(AMBIENT) | {key for key in os.environ if key.startswith("AWS_ENDPOINT_URL_")}, ""), "AWS_CONFIG_FILE": str(config),
+         "AWS_SHARED_CREDENTIALS_FILE": str(credentials), "AWS_REGION": region,
+         "AWS_DEFAULT_REGION": region, "AWS_SDK_LOAD_CONFIG": "1",
+         "AWS_EC2_METADATA_DISABLED": "true", "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS": "true",
+         "TERRAFORM_AWS_PROFILE_DIR": str(root)})
+    emit("GITHUB_OUTPUT", {"config": str(config), "credentials": str(credentials),
+         "account": ROLE.fullmatch(mapping["terraform-broker"])[2],
+         "workload": "terraform-workload" if "terraform-workload" in mapping else "",
+         "profiles": json.dumps({name.removeprefix("terraform-workload-"): name for name in mapping if name.startswith("terraform-workload-")})})
+
 
 def owned_root():
     root = Path(os.environ["TERRAFORM_AWS_PROFILE_DIR"])
