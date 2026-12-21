@@ -38,6 +38,7 @@ outputs:
 runs:
   using: composite
   steps:
+    - uses: ugns/actions-configure-terraform-aws/lifecycle@52beaf38c15f64c558335d4d42d57a4b0ddc8329
     - id: prepare
       shell: bash
       env:
@@ -58,6 +59,3 @@ runs:
         allowed-account-ids: ${{ steps.prepare.outputs.account }}
     - shell: bash
       run: python3 "$GITHUB_ACTION_PATH/scripts/profiles.py" verify
-    - if: failure() && steps.prepare.outcome == 'success'
-      shell: bash
-      run: python3 "$GITHUB_ACTION_PATH/scripts/profiles.py" cleanup

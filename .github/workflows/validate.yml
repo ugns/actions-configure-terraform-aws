@@ -1,0 +1,20 @@
+name: Offline validation
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - run: python3 -m unittest discover -s tests
+      - run: node --check lifecycle/main.js && node --check lifecycle/post.js
+      - uses: ./lifecycle
+      - name: Verify lifecycle allocation
+        run: |
+          test -d "$TERRAFORM_AWS_PROFILE_DIR"
+          test "$(stat -c %a "$TERRAFORM_AWS_PROFILE_DIR")" = 700
+          touch "$TERRAFORM_AWS_PROFILE_DIR/test"

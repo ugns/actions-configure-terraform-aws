@@ -3,10 +3,8 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
 
 ROLE = re.compile(r"arn:(aws(?:-[a-z0-9]+)*):iam::([0-9]{12}):role/((?:[A-Za-z0-9_+=,.@-]+/)*[A-Za-z0-9_+=,.@-]{1,64})")
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
@@ -55,10 +53,8 @@ def prepare():
     mapping = roles(os.environ)
     if not os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL") or not os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN"):
         raise ValueError("GitHub OIDC permission is required")
-    if os.environ.get("TERRAFORM_AWS_PROFILE_DIR"):
-        raise ValueError("Clean up the previous invocation first")
     os.umask(0o077)
-    root = Path(tempfile.mkdtemp(prefix="terraform-aws-", dir=os.environ["RUNNER_TEMP"]))
+    root = owned_root()
     try:
         config, credentials = root / "config", root / "credentials"
         region = os.environ["REGION"]
@@ -75,7 +71,6 @@ def prepare():
              "workload": "terraform-workload" if "terraform-workload" in mapping else "",
              "profiles": json.dumps({name.removeprefix("terraform-workload-"): name for name in mapping if name.startswith("terraform-workload-")})})
     except BaseException:
-        shutil.rmtree(root)
         raise
 
 def owned_root():
@@ -98,16 +93,8 @@ def verify():
             raise ValueError(f"Unexpected identity for {name}")
         print(f"Verified {name}")
 
-def cleanup():
-    if os.environ.get("TERRAFORM_AWS_PROFILE_DIR"):
-        root = owned_root()
-        if root.exists():
-            shutil.rmtree(root)
-        emit("GITHUB_ENV", {"TERRAFORM_AWS_PROFILE_DIR": ""})
-        # Keep file paths pointed at deleted files to avoid default-file fallback.
-
 if __name__ == "__main__":
     try:
-        {"prepare": prepare, "verify": verify, "cleanup": cleanup}[sys.argv[1]]()
+        {"prepare": prepare, "verify": verify}[sys.argv[1]]()
     except (ValueError, KeyError, OSError, subprocess.SubprocessError):
         sys.exit("AWS profile operation failed")
