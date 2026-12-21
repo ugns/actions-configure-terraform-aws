@@ -1,0 +1,63 @@
+name: Configure Terraform AWS
+description: Configure isolated AWS profiles for Terraform using GitHub OIDC
+inputs:
+  broker-role:
+    description: OIDC broker role ARN
+    required: true
+  state-role:
+    description: State role ARN
+    required: true
+  workload-role:
+    description: Primary workload role ARN
+    required: false
+  workload-roles:
+    description: JSON mapping of additional workload names to role ARNs
+    default: '{}'
+  aws-region:
+    description: AWS region
+    required: true
+outputs:
+  aws-config-file:
+    description: Job-local configuration path
+    value: ${{ steps.prepare.outputs.config }}
+  aws-shared-credentials-file:
+    description: Job-local credentials path
+    value: ${{ steps.prepare.outputs.credentials }}
+  broker-profile:
+    description: Broker profile
+    value: terraform-broker
+  state-profile:
+    description: State profile
+    value: terraform-state
+  workload-profile:
+    description: Optional primary profile
+    value: ${{ steps.prepare.outputs.workload }}
+  workload-profiles:
+    description: Additional profile mapping
+    value: ${{ steps.prepare.outputs.profiles }}
+runs:
+  using: composite
+  steps:
+    - id: prepare
+      shell: bash
+      env:
+        BROKER: ${{ inputs.broker-role }}
+        STATE: ${{ inputs.state-role }}
+        WORKLOAD: ${{ inputs.workload-role }}
+        WORKLOADS: ${{ inputs.workload-roles }}
+        REGION: ${{ inputs.aws-region }}
+      run: python3 "$GITHUB_ACTION_PATH/scripts/profiles.py" prepare
+    - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+      with:
+        aws-region: ${{ inputs.aws-region }}
+        role-to-assume: ${{ inputs.broker-role }}
+        aws-profile: terraform-broker
+        output-env-credentials: false
+        output-credentials: false
+        translate-env-variables: false
+        allowed-account-ids: ${{ steps.prepare.outputs.account }}
+    - shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/scripts/profiles.py" verify
+    - if: failure() && steps.prepare.outcome == 'success'
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/scripts/profiles.py" cleanup

@@ -1,0 +1,7 @@
+name: Cleanup Terraform AWS profiles
+description: Remove action-owned profile files
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/../scripts/profiles.py" cleanup
