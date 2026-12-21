@@ -1,0 +1,32 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":gitSignOff",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "minimumReleaseAge": "3 days",
+  "automerge": false,
+  "platformAutomerge": false,
+  "dependencyDashboard": true,
+  "enabledManagers": [
+    "github-actions"
+  ],
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "automerge": false,
+    "minimumReleaseAge": "0 days"
+  },
+  "packageRules": [
+    {
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "ugns/actions-configure-terraform-aws"
+      ],
+      "enabled": false,
+      "description": "Internal lifecycle SHA is maintained explicitly in reviewed commits"
+    }
+  ]
+}
