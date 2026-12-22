@@ -99,6 +99,10 @@ def cli_failure(stderr):
     return "unclassified AWS CLI error"
 
 
+class VerificationError(ValueError):
+    """Safe, classified profile verification failure."""
+
+
 def verify_profile(name, arn):
     print(f"Verifying {name}", flush=True)
     try:
@@ -108,17 +112,17 @@ def verify_profile(name, arn):
             check=True, capture_output=True, text=True, timeout=120,
         )
     except subprocess.CalledProcessError as error:
-        raise ValueError(f"{name}: {cli_failure(error.stderr or '')} (exit {error.returncode})") from None
+        raise VerificationError(f"{name}: {cli_failure(error.stderr or '')} (exit {error.returncode})") from None
     except subprocess.TimeoutExpired:
-        raise ValueError(f"{name}: AWS CLI timed out") from None
+        raise VerificationError(f"{name}: AWS CLI timed out") from None
     except OSError:
-        raise ValueError(f"{name}: unable to execute AWS CLI") from None
+        raise VerificationError(f"{name}: unable to execute AWS CLI") from None
     try:
         identity = json.loads(result.stdout)
     except ValueError:
-        raise ValueError(f"{name}: invalid AWS identity response") from None
+        raise VerificationError(f"{name}: invalid AWS identity response") from None
     if not isinstance(identity, dict) or not matches(identity, arn):
-        raise ValueError(f"{name}: unexpected AWS identity")
+        raise VerificationError(f"{name}: unexpected AWS identity")
     print(f"Verified {name}", flush=True)
 
 
@@ -126,13 +130,12 @@ def verify():
     root = owned_root()
     mapping = json.loads((root / "roles.json").read_text())
     for name, arn in mapping.items():
-        try:
-            verify_profile(name, arn)
-        except ValueError as error:
-            sys.exit(str(error))
+        verify_profile(name, arn)
 
 if __name__ == "__main__":
     try:
         {"prepare": prepare, "verify": verify}[sys.argv[1]]()
+    except VerificationError as error:
+        sys.exit(str(error))
     except (ValueError, KeyError, OSError, subprocess.SubprocessError):
         sys.exit("AWS profile operation failed")
