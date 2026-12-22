@@ -50,6 +50,15 @@ def emit(file, values):
                 raise ValueError("Invalid environment value")
             stream.write(f"{key}={value}\n")
 
+CA_BUNDLE = Path('/etc/ssl/certs/ca-certificates.crt')
+
+
+def system_ca_bundle():
+    if not CA_BUNDLE.is_file() or not os.access(CA_BUNDLE, os.R_OK) or CA_BUNDLE.stat().st_size == 0:
+        raise VerificationError('Ubuntu system CA bundle missing, unreadable or empty')
+    return str(CA_BUNDLE)
+
+
 def prepare():
     mapping = roles(os.environ)
     if not os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL") or not os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN"):
@@ -62,7 +71,7 @@ def prepare():
     credentials.touch()
     (root / "roles.json").write_text(json.dumps(mapping))
     emit("GITHUB_ENV", {**dict.fromkeys(set(AMBIENT) | {key for key in os.environ if key.startswith("AWS_ENDPOINT_URL_")}, ""), "AWS_CONFIG_FILE": str(config),
-         "AWS_SHARED_CREDENTIALS_FILE": str(credentials), "AWS_REGION": region,
+         "AWS_SHARED_CREDENTIALS_FILE": str(credentials), "AWS_CA_BUNDLE": system_ca_bundle(), "AWS_REGION": region,
          "AWS_DEFAULT_REGION": region, "AWS_SDK_LOAD_CONFIG": "1",
          "AWS_EC2_METADATA_DISABLED": "true", "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS": "true",
          "TERRAFORM_AWS_PROFILE_DIR": str(root)})
@@ -92,6 +101,7 @@ def cli_failure(stderr):
         (r"ExpiredToken", "expired AWS credentials"),
         (r"InvalidClientTokenId|UnrecognizedClientException", "invalid AWS credentials"),
         (r"Unable to parse config|ConfigParseError", "invalid AWS configuration"),
+        (r"Invalid CA bundle", "invalid AWS CA bundle"),
         (r"Could not connect to the endpoint|SSL validation failed", "AWS endpoint connection failed"),
     ):
         if re.search(pattern, stderr, re.IGNORECASE):
