@@ -36,4 +36,11 @@ with tempfile.TemporaryDirectory() as tmp:
         print(f"{label}: exit {result.returncode}", flush=True)
         if result.returncode:
             print(result.stderr, flush=True)
+    corrected = dict(env, **dict.fromkeys(profiles.AMBIENT, ""))
+    corrected["AWS_CA_BUNDLE"] = profiles.system_ca_bundle()
+    result = subprocess.run(cmd, env=corrected, capture_output=True, text=True, timeout=30)
+    print(f"corrected environment: exit {result.returncode}", flush=True)
+    if result.returncode:
+        print(result.stderr, flush=True)
+    result.check_returncode()
     server.shutdown()
