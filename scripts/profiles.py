@@ -83,17 +83,59 @@ def matches(identity, arn):
     prefix = f"arn:{partition}:sts::{account}:assumed-role/{role.split('/')[-1]}/"
     return identity.get("Account") == account and identity.get("Arn", "").startswith(prefix) and bool(identity["Arn"][len(prefix):])
 
+def cli_failure(stderr):
+    # Never emit raw CLI output: it can contain credentials or untrusted text.
+    for pattern, message in (
+        (r"Unable to locate credentials|NoCredentialsError|Partial credentials", "missing or incomplete credentials"),
+        (r"config profile .* could not be found|ProfileNotFound", "profile not found"),
+        (r"AccessDenied|UnauthorizedOperation", "AWS authorization denied"),
+        (r"ExpiredToken", "expired AWS credentials"),
+        (r"InvalidClientTokenId|UnrecognizedClientException", "invalid AWS credentials"),
+        (r"Unable to parse config|ConfigParseError", "invalid AWS configuration"),
+        (r"Could not connect to the endpoint|SSL validation failed", "AWS endpoint connection failed"),
+    ):
+        if re.search(pattern, stderr, re.IGNORECASE):
+            return message
+    return "unclassified AWS CLI error"
+
+
+class VerificationError(ValueError):
+    """Safe, classified profile verification failure."""
+
+
+def verify_profile(name, arn):
+    print(f"Verifying {name}", flush=True)
+    try:
+        result = subprocess.run(
+            ["aws", "sts", "get-caller-identity", "--profile", name,
+             "--output", "json", "--no-cli-pager"],
+            check=True, capture_output=True, text=True, timeout=120,
+        )
+    except subprocess.CalledProcessError as error:
+        raise VerificationError(f"{name}: {cli_failure(error.stderr or '')} (exit {error.returncode})") from None
+    except subprocess.TimeoutExpired:
+        raise VerificationError(f"{name}: AWS CLI timed out") from None
+    except OSError:
+        raise VerificationError(f"{name}: unable to execute AWS CLI") from None
+    try:
+        identity = json.loads(result.stdout)
+    except ValueError:
+        raise VerificationError(f"{name}: invalid AWS identity response") from None
+    if not isinstance(identity, dict) or not matches(identity, arn):
+        raise VerificationError(f"{name}: unexpected AWS identity")
+    print(f"Verified {name}", flush=True)
+
+
 def verify():
     root = owned_root()
     mapping = json.loads((root / "roles.json").read_text())
     for name, arn in mapping.items():
-        result = subprocess.run(["aws", "sts", "get-caller-identity", "--profile", name, "--output", "json", "--no-cli-pager"], check=True, capture_output=True, text=True, timeout=120)
-        if not matches(json.loads(result.stdout), arn):
-            raise ValueError(f"Unexpected identity for {name}")
-        print(f"Verified {name}")
+        verify_profile(name, arn)
 
 if __name__ == "__main__":
     try:
         {"prepare": prepare, "verify": verify}[sys.argv[1]]()
+    except VerificationError as error:
+        sys.exit(str(error))
     except (ValueError, KeyError, OSError, subprocess.SubprocessError):
         sys.exit("AWS profile operation failed")
